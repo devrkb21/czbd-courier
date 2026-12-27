@@ -14,6 +14,7 @@ use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Assert;
 
 /**
@@ -270,6 +271,10 @@ class AsyncConnectionFailureTest extends TestCase
         Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged) {
             $logged[] = $event->message . ' ' . json_encode($event->context);
         });
+
+        // Positive control: prove the listener really captures log records.
+        Log::info('log-capture-probe');
+        Assert::assertSame(['log-capture-probe []'], $logged);
 
         Http::fake(['*' => self::curlTimeoutWithUrl()]);
 
