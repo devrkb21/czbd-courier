@@ -2,6 +2,7 @@
 
 namespace Czbd\CourierChecker\Helpers;
 
+use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Validator;
@@ -236,7 +237,9 @@ class CourierDataValidator
      * URL to cURL errors, and several courier URLs carry the customer's
      * phone number. The rethrown message holds only the courier name, the
      * error kind and the cURL code; the original exception is kept as the
-     * previous one.
+     * previous one. A non-transport Throwable is reported as
+     * "<Courier>: unexpected client error" with the same exception class,
+     * so otherwise() handlers and account failover behave the same.
      *
      * @param mixed  $result  Value the async request promise resolved with.
      * @param string $courier Courier name used in the error message.
@@ -246,7 +249,11 @@ class CourierDataValidator
     public static function ensureResponse(mixed $result, string $courier): Response
     {
         if ($result instanceof \Throwable) {
-            throw new ConnectionException(self::describeTransportError($courier, $result), 0, $result);
+            $message = self::isTransportError($result)
+                ? self::describeTransportError($courier, $result)
+                : "{$courier}: unexpected client error";
+
+            throw new ConnectionException($message, 0, $result);
         }
 
         if (!$result instanceof Response) {
@@ -254,6 +261,17 @@ class CourierDataValidator
         }
 
         return $result;
+    }
+
+    /**
+     * Transport-level failures: Laravel's ConnectionException and any
+     * Guzzle exception (ConnectException, TooManyRedirectsException, ...).
+     * Anything else (a handler or middleware bug) is not a connection
+     * problem and must not be reported as one.
+     */
+    private static function isTransportError(\Throwable $error): bool
+    {
+        return $error instanceof ConnectionException || $error instanceof GuzzleException;
     }
 
     /**
