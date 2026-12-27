@@ -228,14 +228,14 @@ class CourierCheckerManagerTest extends TestCase
     {
         [$result, $records] = $this->checkWithFailingSteadfast(
             '01712345678',
-            'Lookup failed for 01712-345678, 017 1234 5678, +880 1712-345678 and 01712.345.678 on 2026-12-27 (ref 12-34)'
+            'Lookup failed for 01712-345678, 017 1234 5678, +880 1712-345678 and 01712.345.678 on 2026-12-27 (ref 12-34, batch 12-345)'
         );
 
         $this->assertSame('Steadfast: service failed', $result['steadfast']['message']);
 
         $this->assertCount(1, $records);
         $this->assertSame(
-            'Lookup failed for *****-****78, *** **** **78, +*** ****-****78 and *****.***.*78 on ****-**-27 (ref 12-34)',
+            'Lookup failed for *****-****78, *** **** **78, +*** ****-****78 and *****.***.*78 on ****-**-27 (ref 12-34, batch 12-345)',
             $records[0]->context['message']
         );
         $serialized = $records[0]->message . ' ' . json_encode($records[0]->context);
