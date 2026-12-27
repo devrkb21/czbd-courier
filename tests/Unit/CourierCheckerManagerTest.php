@@ -111,7 +111,7 @@ class CourierCheckerManagerTest extends TestCase
         $this->assertEquals(3, $result['aggregate']['total_cancel']);
         $this->assertEquals(13, $result['aggregate']['total_deliveries']);
         $this->assertEquals('Service unavailable or failed to process', $result['steadfast']['error']);
-        $this->assertEquals('API Timeout', $result['steadfast']['message']);
+        $this->assertSame('Steadfast: service failed', $result['steadfast']['message']);
     }
 
     public function test_manager_failure_log_masks_phone_and_omits_call_arguments()
@@ -147,18 +147,80 @@ class CourierCheckerManagerTest extends TestCase
             ini_set('zend.exception_string_param_max_len', (string) $previousParamLen);
         }
 
-        $this->assertSame('Service blew up', $result['steadfast']['message']);
+        $this->assertSame('Steadfast: service failed', $result['steadfast']['message']);
         $this->assertCount(1, $records);
         $record = $records[0];
         $this->assertSame('error', $record->level);
         $this->assertSame('CourierChecker: steadfast service failed.', $record->message);
         $this->assertSame('Service blew up', $record->context['message']);
+        $this->assertSame(\RuntimeException::class, $record->context['exception']);
+        $this->assertSame('steadfast', $record->context['courier']);
         $this->assertSame('*********78', $record->context['phone']);
         $this->assertNotEmpty($record->context['trace']);
         $this->assertStringContainsString('getDeliveryStats', $record->context['trace']);
 
         $serialized = $record->message . ' ' . json_encode($record->context);
         $this->assertStringNotContainsString('1712345678', $serialized);
+        $this->assertStringNotContainsString('12345678', $serialized);
+    }
+
+    /**
+     * Run check() with Steadfast throwing $message and return the payload
+     * plus the captured log records.
+     */
+    private function checkWithFailingSteadfast(string $phone, string $message): array
+    {
+        $records = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$records) {
+            $records[] = $event;
+        });
+
+        $throwing = Mockery::mock(CourierServiceInterface::class);
+        $throwing->shouldReceive('getDeliveryStats')->once()->with($phone)->andThrow(new \RuntimeException($message));
+
+        $ok = function () use ($phone) {
+            $mock = Mockery::mock(CourierServiceInterface::class);
+            $mock->shouldReceive('getDeliveryStats')->once()->with($phone)->andReturn(['success' => 1, 'cancel' => 0]);
+            return $mock;
+        };
+
+        $result = (new CourierCheckerManager($throwing, $ok(), $ok(), $ok(), $ok()))->check($phone);
+
+        return [$result, $records];
+    }
+
+    public function test_manager_masks_phone_inside_service_exception_message()
+    {
+        [$result, $records] = $this->checkWithFailingSteadfast('01712345678', 'Lookup failed for 01712345678 (ref 4242, order 123456)');
+
+        $this->assertSame('Service unavailable or failed to process', $result['steadfast']['error']);
+        $this->assertSame('Steadfast: service failed', $result['steadfast']['message']);
+        $this->assertStringNotContainsString('12345678', json_encode($result));
+
+        $this->assertCount(1, $records);
+        $context = $records[0]->context;
+        $this->assertSame('Lookup failed for *********78 (ref 4242, order ****56)', $context['message']);
+        $this->assertSame(\RuntimeException::class, $context['exception']);
+        $this->assertSame('steadfast', $context['courier']);
+        $this->assertStringNotContainsString('12345678', $records[0]->message . ' ' . json_encode($context));
+    }
+
+    public function test_manager_masks_url_inside_service_exception_message()
+    {
+        $url = 'https://steadfast.com.bd/user/consignment/getbyphone/01712345678?ref=abc';
+        [$result, $records] = $this->checkWithFailingSteadfast('01712345678', "cURL error 28: Operation timed out for {$url}");
+
+        $this->assertSame('Steadfast: service failed', $result['steadfast']['message']);
+        $this->assertStringNotContainsString('steadfast.com.bd', json_encode($result));
+        $this->assertStringNotContainsString('12345678', json_encode($result));
+
+        $this->assertCount(1, $records);
+        $context = $records[0]->context;
+        $this->assertSame('cURL error 28: Operation timed out for [url]', $context['message']);
+        $this->assertSame(\RuntimeException::class, $context['exception']);
+        $this->assertSame('steadfast', $context['courier']);
+        $serialized = $records[0]->message . ' ' . json_encode($context);
+        $this->assertStringNotContainsString('steadfast.com.bd', $serialized);
         $this->assertStringNotContainsString('12345678', $serialized);
     }
 
