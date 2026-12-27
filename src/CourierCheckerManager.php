@@ -89,8 +89,8 @@ class CourierCheckerManager
             } catch (\Exception $e) {
                 Log::error("CourierChecker: {$key} service failed.", [
                     'message' => $e->getMessage(),
-                    'phone' => $phoneNumber,
-                    'trace' => $e->getTraceAsString(),
+                    'phone' => self::maskPhone($phoneNumber),
+                    'trace' => self::traceWithoutArguments($e),
                 ]);
 
                 $payload[$key] = [
@@ -112,5 +112,39 @@ class CourierCheckerManager
         }
 
         return $payload;
+    }
+
+    /**
+     * Keep only the last two digits so logs can still tell numbers apart
+     * without storing the customer's phone number.
+     */
+    private static function maskPhone(string $phoneNumber): string
+    {
+        $length = strlen($phoneNumber);
+        if ($length <= 2) {
+            return str_repeat('*', $length);
+        }
+
+        return str_repeat('*', $length - 2) . substr($phoneNumber, -2);
+    }
+
+    /**
+     * Render a stack trace like getTraceAsString() but without call
+     * arguments, which would otherwise include the phone number whenever
+     * zend.exception_ignore_args is off.
+     */
+    private static function traceWithoutArguments(\Throwable $e): string
+    {
+        $lines = [];
+        foreach ($e->getTrace() as $i => $frame) {
+            $location = isset($frame['file'])
+                ? $frame['file'] . '(' . ($frame['line'] ?? 0) . ')'
+                : '[internal function]';
+            $call = ($frame['class'] ?? '') . ($frame['type'] ?? '') . ($frame['function'] ?? '') . '()';
+            $lines[] = "#{$i} {$location}: {$call}";
+        }
+        $lines[] = '#' . count($lines) . ' {main}';
+
+        return implode("\n", $lines);
     }
 }
