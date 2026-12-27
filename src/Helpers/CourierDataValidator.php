@@ -2,6 +2,7 @@
 
 namespace Czbd\CourierChecker\Helpers;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Validator;
 use InvalidArgumentException;
@@ -203,22 +204,49 @@ class CourierDataValidator
     }
 
     /**
+     * Human-readable kinds for the cURL error codes a courier call is
+     * likely to hit. Unknown codes fall back to "connection error".
+     *
+     * @var array<int, string>
+     */
+    private const CURL_ERROR_KINDS = [
+        5 => 'could not resolve proxy',
+        6 => 'could not resolve host',
+        7 => 'could not connect',
+        28 => 'timed out',
+        35 => 'TLS handshake failed',
+        47 => 'too many redirects',
+        52 => 'empty reply',
+        55 => 'send failed',
+        56 => 'receive failed',
+        60 => 'TLS certificate problem',
+    ];
+
+    /**
      * Unwrap the value an async Laravel HTTP request promise resolved with.
      *
      * When the transport fails (DNS, refused connection, timeout), Laravel
-     * resolves the async promise with the exception (ConnectionException)
-     * instead of rejecting it. Rethrowing here turns that into a rejection,
-     * so the caller's otherwise() reports the real error rather than calling
-     * Response methods on an exception object.
+     * resolves the async promise with the exception (ConnectionException;
+     * Guzzle's ConnectException on Laravel 8) instead of rejecting it.
+     * Rethrowing here turns that into a rejection, so the caller's
+     * otherwise() reports the failure rather than calling Response methods
+     * on an exception object.
      *
-     * @param mixed $result Value the async request promise resolved with.
+     * The raw message is never passed on: Guzzle appends the full request
+     * URL to cURL errors, and several courier URLs carry the customer's
+     * phone number. The rethrown message holds only the courier name, the
+     * error kind and the cURL code; the original exception is kept as the
+     * previous one.
+     *
+     * @param mixed  $result  Value the async request promise resolved with.
+     * @param string $courier Courier name used in the error message.
      * @return Response
-     * @throws \Throwable The transport exception the promise resolved with.
+     * @throws ConnectionException When the promise resolved with an exception.
      */
-    public static function ensureResponse(mixed $result): Response
+    public static function ensureResponse(mixed $result, string $courier): Response
     {
         if ($result instanceof \Throwable) {
-            throw $result;
+            throw new ConnectionException(self::describeTransportError($courier, $result), 0, $result);
         }
 
         if (!$result instanceof Response) {
@@ -226,5 +254,46 @@ class CourierDataValidator
         }
 
         return $result;
+    }
+
+    /**
+     * Build a PII-free description of a transport failure, e.g.
+     * "Steadfast: timed out (cURL error 28)".
+     */
+    public static function describeTransportError(string $courier, \Throwable $error): string
+    {
+        $code = self::curlErrorCode($error);
+
+        if ($code === null) {
+            return "{$courier}: connection error";
+        }
+
+        $kind = self::CURL_ERROR_KINDS[$code] ?? 'connection error';
+
+        return "{$courier}: {$kind} (cURL error {$code})";
+    }
+
+    /**
+     * Find the cURL error code in the exception chain: Guzzle's handler
+     * context errno first, then the "cURL error N:" message prefix.
+     */
+    private static function curlErrorCode(\Throwable $error): ?int
+    {
+        for ($current = $error; $current !== null; $current = $current->getPrevious()) {
+            if (method_exists($current, 'getHandlerContext')) {
+                $errno = $current->getHandlerContext()['errno'] ?? null;
+                if (is_numeric($errno)) {
+                    return (int) $errno;
+                }
+            }
+        }
+
+        for ($current = $error; $current !== null; $current = $current->getPrevious()) {
+            if (preg_match('/\bcURL error (\d+)\b/', $current->getMessage(), $match)) {
+                return (int) $match[1];
+            }
+        }
+
+        return null;
     }
 }

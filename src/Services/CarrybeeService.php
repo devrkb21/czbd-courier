@@ -99,7 +99,7 @@ readonly class CarrybeeService implements CourierServiceInterface
             ->withHeaders($headers)
             ->get('https://merchant.carrybee.com/api/auth/csrf')
             ->then(function ($csrfResponse) use ($account, $cookieJar, $headers, $cacheKey) {
-                $csrfResponse = CourierDataValidator::ensureResponse($csrfResponse);
+                $csrfResponse = CourierDataValidator::ensureResponse($csrfResponse, 'Carrybee');
 
                 if (!$csrfResponse->successful() || !$csrfResponse->json('csrfToken')) {
                     return null;
@@ -120,7 +120,7 @@ readonly class CarrybeeService implements CourierServiceInterface
                         'callbackUrl' => 'https://merchant.carrybee.com/login',
                     ])
                     ->then(function ($loginResponse) use ($cookieJar, $headers, $cacheKey) {
-                        $loginResponse = CourierDataValidator::ensureResponse($loginResponse);
+                        $loginResponse = CourierDataValidator::ensureResponse($loginResponse, 'Carrybee');
 
                         if (!$loginResponse->successful()) {
                             return null;
@@ -132,7 +132,7 @@ readonly class CarrybeeService implements CourierServiceInterface
                             ->withHeaders($headers)
                             ->get('https://merchant.carrybee.com/api/auth/session')
                             ->then(function ($sessionResponse) use ($cacheKey) {
-                                $sessionResponse = CourierDataValidator::ensureResponse($sessionResponse);
+                                $sessionResponse = CourierDataValidator::ensureResponse($sessionResponse, 'Carrybee');
 
                                 if (!$sessionResponse->successful() || !$sessionResponse->json('accessToken')) {
                                     return null;
@@ -191,7 +191,7 @@ readonly class CarrybeeService implements CourierServiceInterface
                 ])
                 ->get("https://api-merchant.carrybee.com/api/v2/businesses/{$businessId}/customers/" . rawurlencode($e164Phone))
                 ->then(function ($response) use ($account) {
-                    $response = CourierDataValidator::ensureResponse($response);
+                    $response = CourierDataValidator::ensureResponse($response, 'Carrybee');
 
                     // A rate-limited/throttled request can still come back as
                     // HTTP 200 with an unexpected body instead of the real
