@@ -224,6 +224,26 @@ class CourierCheckerManagerTest extends TestCase
         $this->assertStringNotContainsString('12345678', $serialized);
     }
 
+    public function test_manager_masks_separated_digit_runs_inside_service_exception_message()
+    {
+        [$result, $records] = $this->checkWithFailingSteadfast(
+            '01712345678',
+            'Lookup failed for 01712-345678, 017 1234 5678, +880 1712-345678 and 01712.345.678 on 2026-12-27 (ref 12-34)'
+        );
+
+        $this->assertSame('Steadfast: service failed', $result['steadfast']['message']);
+
+        $this->assertCount(1, $records);
+        $this->assertSame(
+            'Lookup failed for *****-****78, *** **** **78, +*** ****-****78 and *****.***.*78 on ****-**-27 (ref 12-34)',
+            $records[0]->context['message']
+        );
+        $serialized = $records[0]->message . ' ' . json_encode($records[0]->context);
+        foreach (['345678', '1234 5678', '1712', '0171', '2026'] as $fragment) {
+            $this->assertStringNotContainsString($fragment, $serialized);
+        }
+    }
+
     public function test_manager_masks_short_phone_values_completely()
     {
         $records = [];
