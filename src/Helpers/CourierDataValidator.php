@@ -2,6 +2,7 @@
 
 namespace Czbd\CourierChecker\Helpers;
 
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Validator;
 use InvalidArgumentException;
 
@@ -199,5 +200,31 @@ class CourierDataValidator
                 'https' => $value,
             ],
         ];
+    }
+
+    /**
+     * Unwrap the value an async Laravel HTTP request promise resolved with.
+     *
+     * When the transport fails (DNS, refused connection, timeout), Laravel
+     * resolves the async promise with the exception (ConnectionException)
+     * instead of rejecting it. Rethrowing here turns that into a rejection,
+     * so the caller's otherwise() reports the real error rather than calling
+     * Response methods on an exception object.
+     *
+     * @param mixed $result Value the async request promise resolved with.
+     * @return Response
+     * @throws \Throwable The transport exception the promise resolved with.
+     */
+    public static function ensureResponse(mixed $result): Response
+    {
+        if ($result instanceof \Throwable) {
+            throw $result;
+        }
+
+        if (!$result instanceof Response) {
+            throw new \UnexpectedValueException('Unexpected async HTTP result: ' . get_debug_type($result));
+        }
+
+        return $result;
     }
 }

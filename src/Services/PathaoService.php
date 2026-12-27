@@ -88,6 +88,8 @@ readonly class PathaoService implements CourierServiceInterface
                 'phone' => $phoneNumber,
             ])
             ->then(function ($responseAuth) {
+                $responseAuth = CourierDataValidator::ensureResponse($responseAuth);
+
                 if (!$responseAuth->successful()) {
                     return ['error' => 'Failed to retrieve customer data from Pathao', 'status' => $responseAuth->status()];
                 }
@@ -142,6 +144,8 @@ readonly class PathaoService implements CourierServiceInterface
                 'password' => $account['password'],
             ])
             ->then(function ($response) use ($phoneNumber, $account) {
+                $response = CourierDataValidator::ensureResponse($response);
+
                 if (!$response->successful()) {
                     return ['error' => 'Failed to authenticate with Pathao', 'status' => $response->status()];
                 }

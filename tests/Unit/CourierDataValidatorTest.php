@@ -5,6 +5,9 @@ namespace Czbd\CourierChecker\Tests\Unit;
 use Czbd\CourierChecker\Helpers\CourierDataValidator;
 use Czbd\CourierChecker\Tests\TestCase;
 use Illuminate\Support\Facades\Config;
+use GuzzleHttp\Psr7\Response as Psr7Response;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use InvalidArgumentException;
 use PHPUnit\Framework\Assert;
 
@@ -89,5 +92,32 @@ class CourierDataValidatorTest extends TestCase
         } catch (InvalidArgumentException $exception) {
             Assert::assertStringContainsString('Allowed values are yes or no', $exception->getMessage());
         }
+    }
+
+    public function test_ensure_response_returns_response_unchanged(): void
+    {
+        $response = new Response(new Psr7Response(200, [], 'ok'));
+
+        Assert::assertSame($response, CourierDataValidator::ensureResponse($response));
+    }
+
+    public function test_ensure_response_rethrows_the_resolved_exception(): void
+    {
+        $exception = new ConnectionException('cURL error 28: Operation timed out');
+
+        try {
+            CourierDataValidator::ensureResponse($exception);
+            Assert::fail('Expected the resolved exception to be rethrown.');
+        } catch (ConnectionException $caught) {
+            Assert::assertSame($exception, $caught);
+        }
+    }
+
+    public function test_ensure_response_rejects_unexpected_values(): void
+    {
+        $this->expectException(\UnexpectedValueException::class);
+        $this->expectExceptionMessage('Unexpected async HTTP result: null');
+
+        CourierDataValidator::ensureResponse(null);
     }
 }
