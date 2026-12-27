@@ -6,6 +6,7 @@ use Czbd\CourierChecker\Helpers\CourierDataValidator;
 use Czbd\CourierChecker\Tests\TestCase;
 use Illuminate\Support\Facades\Config;
 use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\TooManyRedirectsException;
 use GuzzleHttp\Psr7\Request as Psr7Request;
 use GuzzleHttp\Psr7\Response as Psr7Response;
 use Illuminate\Http\Client\ConnectionException;
@@ -147,7 +148,33 @@ class CourierDataValidatorTest extends TestCase
     public function test_ensure_response_without_curl_code_reports_generic_kind_only(): void
     {
         try {
-            CourierDataValidator::ensureResponse(new \RuntimeException('boom for https://redx.com.bd/x?phoneNumber=8801711111111'), 'Redx');
+            CourierDataValidator::ensureResponse(new ConnectionException('Connection refused for https://redx.com.bd/x?phoneNumber=8801711111111'), 'Redx');
+            Assert::fail('Expected a ConnectionException.');
+        } catch (ConnectionException $caught) {
+            Assert::assertSame('Redx: connection error', $caught->getMessage());
+        }
+    }
+
+    public function test_ensure_response_reports_non_transport_throwable_as_unexpected_client_error(): void
+    {
+        $original = new \RuntimeException('boom for https://redx.com.bd/x?phoneNumber=8801711111111');
+
+        try {
+            CourierDataValidator::ensureResponse($original, 'Redx');
+            Assert::fail('Expected a ConnectionException.');
+        } catch (ConnectionException $caught) {
+            Assert::assertSame('Redx: unexpected client error', $caught->getMessage());
+            Assert::assertSame($original, $caught->getPrevious());
+        }
+    }
+
+    public function test_ensure_response_treats_guzzle_transfer_errors_as_transport(): void
+    {
+        $url = 'https://redx.com.bd/x?phoneNumber=8801711111111';
+        $original = new TooManyRedirectsException("Will not follow more than 5 redirects for {$url}", new Psr7Request('GET', $url));
+
+        try {
+            CourierDataValidator::ensureResponse($original, 'Redx');
             Assert::fail('Expected a ConnectionException.');
         } catch (ConnectionException $caught) {
             Assert::assertSame('Redx: connection error', $caught->getMessage());
@@ -161,6 +188,33 @@ class CourierDataValidatorTest extends TestCase
             Assert::fail('Expected a ConnectionException.');
         } catch (ConnectionException $caught) {
             Assert::assertSame('Pathao: connection error (cURL error 99)', $caught->getMessage());
+        }
+    }
+
+    public function test_ensure_response_ignores_curl_error_zero(): void
+    {
+        $url = 'https://steadfast.com.bd/user/consignment/getbyphone/01711111111';
+        $original = new ConnectException("cURL error 0: for {$url}", new Psr7Request('GET', $url), null, ['errno' => 0]);
+
+        try {
+            CourierDataValidator::ensureResponse($original, 'Steadfast');
+            Assert::fail('Expected a ConnectionException.');
+        } catch (ConnectionException $caught) {
+            Assert::assertSame('Steadfast: connection error', $caught->getMessage());
+            Assert::assertStringNotContainsString('cURL error 0', $caught->getMessage());
+        }
+    }
+
+    public function test_ensure_response_errno_zero_falls_back_to_message_code(): void
+    {
+        $url = 'https://redx.com.bd/x?phoneNumber=8801711111111';
+        $original = new ConnectException("cURL error 28: Operation timed out for {$url}", new Psr7Request('GET', $url), null, ['errno' => 0]);
+
+        try {
+            CourierDataValidator::ensureResponse($original, 'Redx');
+            Assert::fail('Expected a ConnectionException.');
+        } catch (ConnectionException $caught) {
+            Assert::assertSame('Redx: timed out (cURL error 28)', $caught->getMessage());
         }
     }
 

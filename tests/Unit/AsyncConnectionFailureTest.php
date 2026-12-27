@@ -259,6 +259,28 @@ class AsyncConnectionFailureTest extends TestCase
         $this->assertTimeoutWithoutPii((new RedxService())->getDeliveryStats('01711111111'), 'Redx');
     }
 
+    public function test_redx_non_transport_failure_is_generic_and_fails_over(): void
+    {
+        Config::set('courier-checker.redx.phones', '01700000001,01700000002');
+        Config::set('courier-checker.redx.passwords', 'redx_pass,redx_pass');
+        $fetches = 0;
+        Http::fake([
+            'https://api.redx.com.bd/v4/auth/login' => Http::response(['data' => ['accessToken' => 'tok']], 200),
+            'https://redx.com.bd/*' => function ($request) use (&$fetches) {
+                $fetches++;
+
+                return Create::rejectionFor(new \RuntimeException('handler bug for ' . $request->url()));
+            },
+        ]);
+
+        $result = (new RedxService())->getDeliveryStats('01711111111');
+
+        Assert::assertSame(2, $fetches, 'failover must still try the next account');
+        Assert::assertSame('Redx: unexpected client error', $result['message'] ?? null, json_encode($result));
+        Assert::assertStringNotContainsString('1711111111', json_encode($result));
+        Assert::assertStringNotContainsString('http', json_encode($result));
+    }
+
     public function test_manager_check_keeps_phone_out_of_messages_and_logs_on_transport_failure(): void
     {
         Config::set('courier-checker.paperfly.users', 'paperfly_user');
