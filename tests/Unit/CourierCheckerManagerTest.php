@@ -5,6 +5,8 @@ namespace Czbd\CourierChecker\Tests\Unit;
 use Czbd\CourierChecker\Tests\TestCase;
 use Czbd\CourierChecker\CourierCheckerManager;
 use Czbd\CourierChecker\Contracts\CourierServiceInterface;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Event;
 use Mockery;
 
 class CourierCheckerManagerTest extends TestCase
@@ -110,6 +112,72 @@ class CourierCheckerManagerTest extends TestCase
         $this->assertEquals(13, $result['aggregate']['total_deliveries']);
         $this->assertEquals('Service unavailable or failed to process', $result['steadfast']['error']);
         $this->assertEquals('API Timeout', $result['steadfast']['message']);
+    }
+
+    public function test_manager_failure_log_masks_phone_and_omits_call_arguments()
+    {
+        $phone = '01712345678';
+        $previousIgnoreArgs = ini_get('zend.exception_ignore_args');
+        $previousParamLen = ini_get('zend.exception_string_param_max_len');
+        // PHP's development defaults keep string arguments in traces; the log must stay clean anyway.
+        ini_set('zend.exception_ignore_args', '0');
+        ini_set('zend.exception_string_param_max_len', '15');
+
+        $records = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$records) {
+            $records[] = $event;
+        });
+
+        $throwing = Mockery::mock(CourierServiceInterface::class);
+        $throwing->shouldReceive('getDeliveryStats')->once()->with($phone)->andReturnUsing(function (string $number) {
+            throw new \RuntimeException('Service blew up');
+        });
+
+        $ok = function () use ($phone) {
+            $mock = Mockery::mock(CourierServiceInterface::class);
+            $mock->shouldReceive('getDeliveryStats')->once()->with($phone)->andReturn(['success' => 1, 'cancel' => 0]);
+            return $mock;
+        };
+
+        try {
+            $manager = new CourierCheckerManager($throwing, $ok(), $ok(), $ok(), $ok());
+            $result = $manager->check($phone);
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $previousIgnoreArgs);
+            ini_set('zend.exception_string_param_max_len', (string) $previousParamLen);
+        }
+
+        $this->assertSame('Service blew up', $result['steadfast']['message']);
+        $this->assertCount(1, $records);
+        $record = $records[0];
+        $this->assertSame('error', $record->level);
+        $this->assertSame('CourierChecker: steadfast service failed.', $record->message);
+        $this->assertSame('Service blew up', $record->context['message']);
+        $this->assertSame('*********78', $record->context['phone']);
+        $this->assertNotEmpty($record->context['trace']);
+        $this->assertStringContainsString('getDeliveryStats', $record->context['trace']);
+
+        $serialized = $record->message . ' ' . json_encode($record->context);
+        $this->assertStringNotContainsString('1712345678', $serialized);
+        $this->assertStringNotContainsString('12345678', $serialized);
+    }
+
+    public function test_manager_masks_short_phone_values_completely()
+    {
+        $records = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$records) {
+            $records[] = $event;
+        });
+
+        $throwing = Mockery::mock(CourierServiceInterface::class);
+        $throwing->shouldReceive('getDeliveryStats')->andThrow(new \RuntimeException('x'));
+
+        (new CourierCheckerManager($throwing, $throwing, $throwing, $throwing, $throwing))->check('12');
+
+        $this->assertCount(5, $records);
+        foreach ($records as $record) {
+            $this->assertSame('**', $record->context['phone']);
+        }
     }
 
     protected function tearDown(): void

@@ -5,6 +5,11 @@ namespace Czbd\CourierChecker\Tests\Unit;
 use Czbd\CourierChecker\Helpers\CourierDataValidator;
 use Czbd\CourierChecker\Tests\TestCase;
 use Illuminate\Support\Facades\Config;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Psr7\Request as Psr7Request;
+use GuzzleHttp\Psr7\Response as Psr7Response;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use InvalidArgumentException;
 use PHPUnit\Framework\Assert;
 
@@ -89,5 +94,81 @@ class CourierDataValidatorTest extends TestCase
         } catch (InvalidArgumentException $exception) {
             Assert::assertStringContainsString('Allowed values are yes or no', $exception->getMessage());
         }
+    }
+
+    public function test_ensure_response_returns_response_unchanged(): void
+    {
+        $response = new Response(new Psr7Response(200, [], 'ok'));
+
+        Assert::assertSame($response, CourierDataValidator::ensureResponse($response, 'Redx'));
+    }
+
+    public function test_ensure_response_rethrows_transport_error_without_url_and_keeps_previous(): void
+    {
+        $url = 'https://user:secret@redx.com.bd:8443/api/redx_se/admin/parcel/customer-success-return-rate?phoneNumber=8801711111111';
+        $original = new ConnectionException("cURL error 7: Failed to connect to redx.com.bd port 8443 (see https://curl.se/libcurl/c/libcurl-errors.html) for {$url}");
+
+        try {
+            CourierDataValidator::ensureResponse($original, 'Redx');
+            Assert::fail('Expected a ConnectionException.');
+        } catch (ConnectionException $caught) {
+            Assert::assertSame('Redx: could not connect (cURL error 7)', $caught->getMessage());
+            Assert::assertSame($original, $caught->getPrevious());
+        }
+    }
+
+    public function test_ensure_response_handles_laravel8_guzzle_connect_exception(): void
+    {
+        $url = 'https://steadfast.com.bd/user/consignment/getbyphone/01711111111';
+        $original = new ConnectException("cURL error 6: Could not resolve host: steadfast.com.bd for {$url}", new Psr7Request('GET', $url));
+
+        try {
+            CourierDataValidator::ensureResponse($original, 'Steadfast');
+            Assert::fail('Expected a ConnectionException.');
+        } catch (ConnectionException $caught) {
+            Assert::assertSame('Steadfast: could not resolve host (cURL error 6)', $caught->getMessage());
+            Assert::assertSame($original, $caught->getPrevious());
+        }
+    }
+
+    public function test_ensure_response_prefers_handler_context_errno(): void
+    {
+        $url = 'https://redx.com.bd/x?phoneNumber=8801711111111';
+        $original = new ConnectException("Connection refused for {$url}", new Psr7Request('GET', $url), null, ['errno' => 35]);
+
+        try {
+            CourierDataValidator::ensureResponse(new ConnectionException('wrapped', 0, $original), 'Redx');
+            Assert::fail('Expected a ConnectionException.');
+        } catch (ConnectionException $caught) {
+            Assert::assertSame('Redx: TLS handshake failed (cURL error 35)', $caught->getMessage());
+        }
+    }
+
+    public function test_ensure_response_without_curl_code_reports_generic_kind_only(): void
+    {
+        try {
+            CourierDataValidator::ensureResponse(new \RuntimeException('boom for https://redx.com.bd/x?phoneNumber=8801711111111'), 'Redx');
+            Assert::fail('Expected a ConnectionException.');
+        } catch (ConnectionException $caught) {
+            Assert::assertSame('Redx: connection error', $caught->getMessage());
+        }
+    }
+
+    public function test_ensure_response_unknown_curl_code_keeps_code(): void
+    {
+        try {
+            CourierDataValidator::ensureResponse(new ConnectionException('cURL error 99: something odd'), 'Pathao');
+            Assert::fail('Expected a ConnectionException.');
+        } catch (ConnectionException $caught) {
+            Assert::assertSame('Pathao: connection error (cURL error 99)', $caught->getMessage());
+        }
+    }
+
+    public function test_ensure_response_rejects_unexpected_values(): void
+    {
+        $this->expectException(\UnexpectedValueException::class);
+        $this->expectExceptionMessage('Unexpected async HTTP result: null');
+
+        CourierDataValidator::ensureResponse(null, 'Redx');
     }
 }

@@ -103,6 +103,8 @@ readonly class RedxService implements CourierServiceInterface
                 'password' => $account['password'],
             ])
             ->then(function ($response) use ($cacheKey) {
+                $response = CourierDataValidator::ensureResponse($response, 'Redx');
+
                 if (!$response->successful()) {
                     return null;
                 }
@@ -136,6 +138,8 @@ readonly class RedxService implements CourierServiceInterface
                 ])
                 ->get("https://redx.com.bd/api/redx_se/admin/parcel/customer-success-return-rate?phoneNumber=88{$queryPhone}")
                 ->then(function ($response) use ($account) {
+                    $response = CourierDataValidator::ensureResponse($response, 'Redx');
+
                     if ($response->successful()) {
                         $object = $response->json();
 

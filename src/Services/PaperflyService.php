@@ -97,6 +97,8 @@ readonly class PaperflyService implements CourierServiceInterface
                 'password' => $account['password'],
             ])
             ->then(function ($response) use ($cacheKey) {
+                $response = CourierDataValidator::ensureResponse($response, 'Paperfly');
+
                 if ($response->failed() || !$response->json('token')) {
                     throw new \Exception("Paperfly Login Failed: " . $response->body());
                 }
@@ -126,6 +128,8 @@ readonly class PaperflyService implements CourierServiceInterface
                         'page' => 1,
                     ])
                     ->then(function ($response) {
+                        $response = CourierDataValidator::ensureResponse($response, 'Paperfly');
+
                         if ($response->failed()) {
                             return ['error' => 'Failed to fetch fraud data from Paperfly', 'status' => $response->status()];
                         }

@@ -134,6 +134,8 @@ readonly class SteadfastService implements CourierServiceInterface
             ->withHeaders($this->defaultHeaders() + ['Referer' => 'https://steadfast.com.bd/'])
             ->get("https://steadfast.com.bd/user/consignment/getbyphone/{$phoneNumber}")
             ->then(function ($authResponse) {
+                $authResponse = CourierDataValidator::ensureResponse($authResponse, 'Steadfast');
+
                 if (!$authResponse->successful()) {
                     return ['error' => 'Failed to fetch fraud data from Steadfast', 'status' => $authResponse->status()];
                 }
@@ -179,6 +181,8 @@ readonly class SteadfastService implements CourierServiceInterface
             ->withHeaders($headers)
             ->get('https://steadfast.com.bd/login')
             ->then(function ($response) use ($phoneNumber, $account, $cookieJar, $headers) {
+                $response = CourierDataValidator::ensureResponse($response, 'Steadfast');
+
                 preg_match('/<input type="hidden" name="_token" value="(.*?)"/', $response->body(), $matches);
                 $token = $matches[1] ?? null;
 
@@ -197,6 +201,8 @@ readonly class SteadfastService implements CourierServiceInterface
                         'password' => $account['password'],
                     ])
                     ->then(function ($loginResponse) use ($phoneNumber, $account, $cookieJar) {
+                        $loginResponse = CourierDataValidator::ensureResponse($loginResponse, 'Steadfast');
+
                         if (!($loginResponse->successful() || $loginResponse->redirect())) {
                             return ['error' => 'Login to Steadfast failed', 'status' => $loginResponse->status()];
                         }
