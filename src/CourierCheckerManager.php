@@ -134,17 +134,39 @@ class CourierCheckerManager
 
     /**
      * Strip PII from an exception message before logging it: URLs become
-     * "[url]" and any run of six or more digits keeps only its last two.
+     * "[url]" and any run of six or more digits, optionally separated by
+     * single spaces, hyphens or dots (e.g. "017 1234 5678"), keeps only its
+     * last two digits. Separators are kept so the shape stays readable.
      */
     private static function maskMessage(string $message): string
     {
         $message = preg_replace('~\b[a-z][a-z0-9+.-]*://\S+~i', '[url]', $message) ?? '[unprintable message]';
 
         return preg_replace_callback(
-            '/\d{6,}/',
-            static fn (array $match): string => self::maskPhone($match[0]),
+            '/\d(?:[ .-]?\d){5,}/',
+            static fn (array $match): string => self::maskDigits($match[0]),
             $message
         ) ?? '[unprintable message]';
+    }
+
+    /**
+     * Replace every digit except the last two with "*", leaving any
+     * separators in place.
+     */
+    private static function maskDigits(string $value): string
+    {
+        $keep = 2;
+        $masked = '';
+        for ($i = strlen($value) - 1; $i >= 0; $i--) {
+            $char = $value[$i];
+            if (ctype_digit($char)) {
+                $masked = ($keep-- > 0 ? $char : '*') . $masked;
+            } else {
+                $masked = $char . $masked;
+            }
+        }
+
+        return $masked;
     }
 
     /**

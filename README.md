@@ -343,7 +343,7 @@ Errors happen at two levels — a per-courier `getDeliveryStats()` call never th
 ]
 ```
 
-At the `CourierCheckerManager::check()` level, if a service somehow throws an uncaught exception anyway, it's caught, logged via `Log::error()` (exception class, courier key, a masked copy of the message with URLs replaced by `[url]` and long digit runs reduced to their last two digits, the masked phone number, and a stack trace without call arguments), and converted into a generic result that never contains the raw exception message:
+At the `CourierCheckerManager::check()` level, if a service somehow throws an uncaught exception anyway, it's caught, logged via `Log::error()` (exception class, courier key, a masked copy of the message with URLs replaced by `[url]` and runs of six or more digits (single spaces, hyphens or dots in between are allowed) reduced to their last two digits, the masked phone number, and a stack trace without call arguments), and converted into a generic result that never contains the raw exception message:
 
 ```php
 [
