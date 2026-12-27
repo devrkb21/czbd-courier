@@ -87,15 +87,19 @@ class CourierCheckerManager
                     $totalCancelCount += (int)$stats['cancel'];
                 }
             } catch (\Exception $e) {
+                // Exception messages can carry request URLs or phone numbers,
+                // so the log gets a masked copy and the payload never sees it.
                 Log::error("CourierChecker: {$key} service failed.", [
-                    'message' => $e->getMessage(),
+                    'exception' => get_class($e),
+                    'courier' => $key,
+                    'message' => self::maskMessage($e->getMessage()),
                     'phone' => self::maskPhone($phoneNumber),
                     'trace' => self::traceWithoutArguments($e),
                 ]);
 
                 $payload[$key] = [
                     'error' => 'Service unavailable or failed to process',
-                    'message' => $e->getMessage()
+                    'message' => ucfirst($key) . ': service failed',
                 ];
             }
         }
@@ -126,6 +130,21 @@ class CourierCheckerManager
         }
 
         return str_repeat('*', $length - 2) . substr($phoneNumber, -2);
+    }
+
+    /**
+     * Strip PII from an exception message before logging it: URLs become
+     * "[url]" and any run of six or more digits keeps only its last two.
+     */
+    private static function maskMessage(string $message): string
+    {
+        $message = preg_replace('~\b[a-z][a-z0-9+.-]*://\S+~i', '[url]', $message) ?? '[unprintable message]';
+
+        return preg_replace_callback(
+            '/\d{6,}/',
+            static fn (array $match): string => self::maskPhone($match[0]),
+            $message
+        ) ?? '[unprintable message]';
     }
 
     /**
