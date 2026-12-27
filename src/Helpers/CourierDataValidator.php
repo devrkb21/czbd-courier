@@ -276,20 +276,22 @@ class CourierDataValidator
     /**
      * Find the cURL error code in the exception chain: Guzzle's handler
      * context errno first, then the "cURL error N:" message prefix.
+     * Code 0 (CURLE_OK) is not an error code and is skipped.
      */
     private static function curlErrorCode(\Throwable $error): ?int
     {
         for ($current = $error; $current !== null; $current = $current->getPrevious()) {
             if (method_exists($current, 'getHandlerContext')) {
                 $errno = $current->getHandlerContext()['errno'] ?? null;
-                if (is_numeric($errno)) {
+                // errno 0 means "no cURL error"; keep looking instead of reporting it.
+                if (is_numeric($errno) && (int) $errno > 0) {
                     return (int) $errno;
                 }
             }
         }
 
         for ($current = $error; $current !== null; $current = $current->getPrevious()) {
-            if (preg_match('/\bcURL error (\d+)\b/', $current->getMessage(), $match)) {
+            if (preg_match('/\bcURL error ([1-9]\d*)\b/', $current->getMessage(), $match)) {
                 return (int) $match[1];
             }
         }
