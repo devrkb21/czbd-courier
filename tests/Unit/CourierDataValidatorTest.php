@@ -164,6 +164,33 @@ class CourierDataValidatorTest extends TestCase
         }
     }
 
+    public function test_ensure_response_ignores_curl_error_zero(): void
+    {
+        $url = 'https://steadfast.com.bd/user/consignment/getbyphone/01711111111';
+        $original = new ConnectException("cURL error 0: for {$url}", new Psr7Request('GET', $url), null, ['errno' => 0]);
+
+        try {
+            CourierDataValidator::ensureResponse($original, 'Steadfast');
+            Assert::fail('Expected a ConnectionException.');
+        } catch (ConnectionException $caught) {
+            Assert::assertSame('Steadfast: connection error', $caught->getMessage());
+            Assert::assertStringNotContainsString('cURL error 0', $caught->getMessage());
+        }
+    }
+
+    public function test_ensure_response_errno_zero_falls_back_to_message_code(): void
+    {
+        $url = 'https://redx.com.bd/x?phoneNumber=8801711111111';
+        $original = new ConnectException("cURL error 28: Operation timed out for {$url}", new Psr7Request('GET', $url), null, ['errno' => 0]);
+
+        try {
+            CourierDataValidator::ensureResponse($original, 'Redx');
+            Assert::fail('Expected a ConnectionException.');
+        } catch (ConnectionException $caught) {
+            Assert::assertSame('Redx: timed out (cURL error 28)', $caught->getMessage());
+        }
+    }
+
     public function test_ensure_response_rejects_unexpected_values(): void
     {
         $this->expectException(\UnexpectedValueException::class);
